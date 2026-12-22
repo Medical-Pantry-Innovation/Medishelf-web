@@ -3,26 +3,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 
-import { REVIEW_FIELDS } from './ExtractionFields'
+import { supabase } from '@/lib/supabaseClient'
+import { ExtractionField, REVIEW_FIELDS } from './ExtractionFields'
 
 /**
- * Shows the volunteer what was read off the packaging they just photographed.
+ * Shows and lets the volunteer correct what was read off the packaging.
  *
- * The extraction used to run from the upload page and was thrown away: the
- * call was fired after the redirect and its result only reached console.log.
- * Running it here instead means the work is visible to the person who did it,
- * and the upload itself still completes without waiting.
- *
- * Whatever happens here, the submission is already saved — so a failure is
- * reported quietly and never as a failed upload.
+ * Corrections are saved to the submission without moving the volunteer into
+ * the reviewer queue.
  */
 export default function UploadExtractionSummary() {
   const searchParams = useSearchParams()
   const submissionId = searchParams.get('submission')
 
   const [state, setState] = useState('idle') // idle | reading | done | failed
+  const [saving, setSaving] = useState(false)
   const [columns, setColumns] = useState(null)
+  const [formData, setFormData] = useState({})
   const [message, setMessage] = useState(null)
+  const [saveMessage, setSaveMessage] = useState(null)
   const started = useRef(false)
 
   useEffect(() => {
@@ -31,22 +30,93 @@ export default function UploadExtractionSummary() {
 
     setState('reading')
 
-    fetch('/api/photo-submissions/ai-image-analysis', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ submission_id: submissionId })
-    })
-      .then(async (response) => {
+    const loadAndExtract = async () => {
+      let savedFields = {}
+      try {
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+        if (sessionError) throw sessionError
+        if (!session?.access_token) throw new Error('Please sign in again to view this submission.')
+
+        const headers = { Authorization: `Bearer ${session.access_token}` }
+        const savedResponse = await fetch(
+          `/api/photo-submissions/save-fields?submissionId=${encodeURIComponent(submissionId)}`,
+          { headers }
+        )
+        const savedResult = await savedResponse.json()
+        if (!savedResponse.ok) throw new Error(savedResult.error || 'Could not load saved details.')
+        savedFields = savedResult.fields || {}
+        setFormData(savedFields)
+
+        const response = await fetch('/api/photo-submissions/ai-image-analysis', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ submission_id: submissionId })
+        })
         const data = await response.json()
         if (!response.ok) throw new Error(data.error || 'Extraction failed')
-        setColumns(data.columns)
+
+        const nextColumns = data.columns || {}
+        setColumns(nextColumns)
+        setFormData(Object.fromEntries(
+          REVIEW_FIELDS.map(field => [
+            field.name,
+            nextColumns[field.name] || savedFields[field.name] || ''
+          ])
+        ))
         setState('done')
-      })
-      .catch((err) => {
+      } catch (err) {
         setMessage(err.message)
+        setFormData(previous => Object.keys(previous).length > 0 ? previous : Object.fromEntries(
+          REVIEW_FIELDS.map(field => [field.name, savedFields[field.name] || ''])
+        ))
         setState('failed')
-      })
+      }
+    }
+
+    loadAndExtract()
   }, [submissionId])
+
+  const handleInputChange = (event) => {
+    const { name, value } = event.target
+    setFormData(previous => ({ ...previous, [name]: value }))
+    setSaveMessage(null)
+  }
+
+  const saveChanges = async () => {
+    if (!submissionId) return
+    const missingRequired = REVIEW_FIELDS
+      .filter(field => field.required && !formData[field.name]?.trim())
+    if (missingRequired.length > 0) {
+      setSaveMessage('Product name and manufacturer are required.')
+      return
+    }
+
+    setSaving(true)
+    setSaveMessage(null)
+
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
+      if (!session?.access_token) throw new Error('Please sign in again before saving.')
+
+      const response = await fetch('/api/photo-submissions/save-fields', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ submissionId, fields: formData })
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not save your changes.')
+
+      setSaveMessage('Changes saved.')
+    } catch (err) {
+      setSaveMessage(err.message || 'Could not save your changes.')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   if (!submissionId || state === 'idle') return null
 
@@ -78,59 +148,95 @@ export default function UploadExtractionSummary() {
           <div style={{ fontSize: '15px', fontWeight: '600', color: '#101828', marginBottom: '6px' }}>
             Your photos are saved
           </div>
-          <p style={{ fontSize: '13.5px', color: '#667085', margin: 0, lineHeight: 1.6 }}>
-            The label could not be read automatically, so a reviewer will enter the details.
-            Nothing is lost.
+          <p style={{ fontSize: '13.5px', color: '#667085', margin: '0 0 14px', lineHeight: 1.6 }}>
+            The label could not be read automatically, so enter or confirm the details below.
             {message ? <span style={{ display: 'block', marginTop: '6px', color: '#98a2b3' }}>{message}</span> : null}
           </p>
+          <EditableFields
+            formData={formData}
+            extracted={null}
+            onChange={handleInputChange}
+          />
+          <SaveButton onClick={saveChanges} saving={saving} message={saveMessage} />
         </>
       )}
 
-      {state === 'done' && columns && <ReadFields columns={columns} />}
+      {state === 'done' && columns && (
+        <>
+          <EditableFields
+            formData={formData}
+            extracted={columns}
+            onChange={handleInputChange}
+          />
+          <SaveButton onClick={saveChanges} saving={saving} message={saveMessage} />
+        </>
+      )}
     </div>
   )
 }
 
-function ReadFields({ columns }) {
-  const read = REVIEW_FIELDS.filter((f) => columns[f.name])
-  const blank = REVIEW_FIELDS.length - read.length
+function EditableFields({ formData, extracted, onChange }) {
+  const readCount = extracted
+    ? REVIEW_FIELDS.filter(field => extracted[field.name]).length
+    : 0
 
   return (
     <>
       <div style={{ fontSize: '15px', fontWeight: '600', color: '#101828', marginBottom: '4px' }}>
-        Read from your photos
+        {extracted ? 'Read from your photos — please confirm' : 'Enter the label details'}
       </div>
       <p style={{ fontSize: '13px', color: '#667085', margin: '0 0 14px', lineHeight: 1.6 }}>
-        {read.length} of {REVIEW_FIELDS.length} details came off the packaging.
-        {blank > 0 && ` ${blank} weren't printed on it — a reviewer will confirm those.`}
+        {extracted
+          ? `${readCount} of ${REVIEW_FIELDS.length} details came off the packaging. Edit anything that is incorrect.`
+          : 'Nothing was lost. You can enter the packaging details manually before continuing.'}
       </p>
 
-      <dl style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {read.map((field) => (
-          <div
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {REVIEW_FIELDS.map(field => (
+          <ExtractionField
             key={field.name}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '130px minmax(0, 1fr)',
-              gap: '12px',
-              alignItems: 'baseline'
-            }}
-          >
-            <dt style={{ fontSize: '12.5px', color: '#98a2b3' }}>{field.label}</dt>
-            <dd
-              style={{
-                margin: 0,
-                fontSize: '13.5px',
-                color: '#101828',
-                wordBreak: 'break-word'
-              }}
-            >
-              {columns[field.name]}
-            </dd>
-          </div>
+            name={field.name}
+            label={field.label}
+            required={field.required}
+            multiline={field.multiline}
+            value={formData[field.name] ?? ''}
+            extracted={extracted ? extracted[field.name] : undefined}
+            onChange={onChange}
+          />
         ))}
-      </dl>
+      </div>
     </>
+  )
+}
+
+function SaveButton({ onClick, saving, message }) {
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={saving}
+        style={{
+          width: '100%',
+          marginTop: '16px',
+          padding: '12px 16px',
+          backgroundColor: saving ? '#667085' : '#101828',
+          color: '#ffffff',
+          border: 'none',
+          borderRadius: '999px',
+          fontSize: '15px',
+          fontWeight: '700',
+          cursor: saving ? 'wait' : 'pointer'
+        }}
+      >
+        {saving ? 'Saving…' : 'Save changes'}
+      </button>
+      {message && (
+        <p role="status" style={{ fontSize: '13px', color: message === 'Changes saved.' ? '#0f766e' : '#b42318', margin: '8px 0 0' }}>
+          {message}
+        </p>
+      )}
+    </div>
   )
 }
 

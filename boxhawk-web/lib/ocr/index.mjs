@@ -1,8 +1,5 @@
 /**
- * Label extraction rules, configuration, and field mapping.
- *
- * Nothing imports this module yet — the API route is wired to it in the
- * following change.
+ * OCR extraction rules, configuration, and field mapping used by the API route.
  */
 
 export {

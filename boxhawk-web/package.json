@@ -7,7 +7,7 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test lib/ocr/"
+    "test": "node --test lib/ocr/*.test.mjs"
   },
   "dependencies": {
     "@supabase/auth-ui-react": "^0.4.7",

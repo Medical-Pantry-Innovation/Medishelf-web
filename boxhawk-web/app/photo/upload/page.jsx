@@ -19,10 +19,24 @@ export default function UploadPage() {
   const [stream, setStream] = useState(null)
   const [facingMode, setFacingMode] = useState('environment')
   const [cameraError, setCameraError] = useState(null)
+  const streamRef = useRef(null)
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const fileInputRef = useRef(null)
   const router = useRouter()
+
+  const stopCamera = () => {
+    const activeStream = streamRef.current
+    if (activeStream) {
+      activeStream.getTracks().forEach(track => track.stop())
+      streamRef.current = null
+    }
+
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+    setStream(null)
+  }
 
   const minImages = 4
   const maxImages = 10
@@ -72,6 +86,9 @@ export default function UploadPage() {
 
   // Initialize camera stream
   useEffect(() => {
+    let cancelled = false
+    let mediaStream = null
+
     const initCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraError('Camera access is not supported in this browser')
@@ -79,17 +96,24 @@ export default function UploadPage() {
       }
 
       try {
-        const mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facingMode },
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode },
           audio: false
         })
 
+        if (cancelled) {
+          mediaStream.getTracks().forEach(track => track.stop())
+          return
+        }
+
+        streamRef.current = mediaStream
         if (videoRef.current) {
           videoRef.current.srcObject = mediaStream
         }
         setStream(mediaStream)
         setCameraError(null)
       } catch (err) {
+        if (cancelled) return
         if (err.name === 'NotAllowedError') {
           setCameraError('Camera permission denied. Please allow camera access.')
         } else if (err.name === 'NotFoundError') {
@@ -103,8 +127,12 @@ export default function UploadPage() {
     initCamera()
 
     return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop())
+      cancelled = true
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop())
+      }
+      if (streamRef.current === mediaStream) {
+        streamRef.current = null
       }
     }
   }, [facingMode])

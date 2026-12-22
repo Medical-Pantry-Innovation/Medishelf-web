@@ -954,7 +954,7 @@ export default function ItemDetailPage() {
                   const submissionId = Number(itemId)
                   const idFilter = Number.isNaN(submissionId) ? itemId : submissionId
 
-                  const res = await fetch('/api/photo_submissions/reject', {
+                  const res = await fetch('/api/photo-submissions/reject', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ submissionId: idFilter })
