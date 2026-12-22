@@ -1,11 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { MdHistory, MdHome, MdPhotoCamera } from 'react-icons/md'
+import { MdHistory, MdHome, MdInsights, MdPhotoCamera } from 'react-icons/md'
 
 const items = [
   { href: '/', label: 'Home', Icon: MdHome, matches: pathname => pathname === '/' },
   { href: '/photo/upload', label: 'Capture', Icon: MdPhotoCamera, matches: pathname => pathname === '/photo/upload' },
+  { href: '/photo/activity', label: 'Activity', Icon: MdInsights, matches: pathname => pathname === '/photo/activity' },
   { href: '/photo/history', label: 'History', Icon: MdHistory, matches: pathname => pathname === '/photo/history' }
 ]
 

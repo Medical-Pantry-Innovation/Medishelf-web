@@ -59,7 +59,7 @@ html {
     left: 16px;
     z-index: 50;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     max-width: 420px;
     min-height: 72px;
     margin: 0 auto;

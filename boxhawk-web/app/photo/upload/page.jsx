@@ -76,7 +76,9 @@ export default function UploadPage() {
 
   // Initialize camera stream
   useEffect(() => {
-    let activeStream = null
+    let cancelled = false
+    let mediaStream = null
+
     const initCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraError('Camera access is not supported in this browser')
@@ -84,12 +86,15 @@ export default function UploadPage() {
       }
 
       try {
-        const mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facingMode },
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode },
           audio: false
         })
 
-        activeStream = mediaStream
+        if (cancelled) {
+          mediaStream.getTracks().forEach(track => track.stop())
+          return
+        }
 
         if (videoRef.current) {
           videoRef.current.srcObject = mediaStream
@@ -97,6 +102,7 @@ export default function UploadPage() {
         setStream(mediaStream)
         setCameraError(null)
       } catch (err) {
+        if (cancelled) return
         if (err.name === 'NotAllowedError') {
           setCameraError('Camera permission denied. Please allow camera access.')
         } else if (err.name === 'NotFoundError') {
@@ -110,7 +116,10 @@ export default function UploadPage() {
     initCamera()
 
     return () => {
-      activeStream?.getTracks().forEach(track => track.stop())
+      cancelled = true
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop())
+      }
     }
   }, [facingMode])
 
