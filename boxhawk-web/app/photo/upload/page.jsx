@@ -19,10 +19,24 @@ export default function UploadPage() {
   const [stream, setStream] = useState(null)
   const [facingMode, setFacingMode] = useState('environment')
   const [cameraError, setCameraError] = useState(null)
+  const streamRef = useRef(null)
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const fileInputRef = useRef(null)
   const router = useRouter()
+
+  const stopCamera = () => {
+    const activeStream = streamRef.current
+    if (activeStream) {
+      activeStream.getTracks().forEach(track => track.stop())
+      streamRef.current = null
+    }
+
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+    setStream(null)
+  }
 
   const minImages = 4
   const maxImages = 10
@@ -72,6 +86,9 @@ export default function UploadPage() {
 
   // Initialize camera stream
   useEffect(() => {
+    let cancelled = false
+    let mediaStream = null
+
     const initCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraError('Camera access is not supported in this browser')
@@ -79,17 +96,24 @@ export default function UploadPage() {
       }
 
       try {
-        const mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facingMode },
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode },
           audio: false
         })
 
+        if (cancelled) {
+          mediaStream.getTracks().forEach(track => track.stop())
+          return
+        }
+
+        streamRef.current = mediaStream
         if (videoRef.current) {
           videoRef.current.srcObject = mediaStream
         }
         setStream(mediaStream)
         setCameraError(null)
       } catch (err) {
+        if (cancelled) return
         if (err.name === 'NotAllowedError') {
           setCameraError('Camera permission denied. Please allow camera access.')
         } else if (err.name === 'NotFoundError') {
@@ -103,8 +127,12 @@ export default function UploadPage() {
     initCamera()
 
     return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop())
+      cancelled = true
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop())
+      }
+      if (streamRef.current === mediaStream) {
+        streamRef.current = null
       }
     }
   }, [facingMode])
@@ -132,35 +160,6 @@ export default function UploadPage() {
     setImages(prev => prev.filter(img => img.id !== imageId))
   }
 
-  // Send Image analysis request to backend
-  // the AI model we used is gemini-3.1-flash-lite-preview
-  const runAIExtraction = async (submissionId) => {
-    try {
-      const response = await fetch(
-        '/api/photo-submissions/ai-image-analysis',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            submission_id: submissionId
-          })
-        }
-      )
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.error || 'AI extraction failed')
-      }
-
-      console.log('AI Result:', data)
-
-    } catch (error) {
-      console.error(error)
-    }
-  }
   const switchCamera = () => {
     setFacingMode(prev => prev === 'user' ? 'environment' : 'user')
   }
@@ -310,11 +309,10 @@ export default function UploadPage() {
 
       console.log('Successfully registered images in photo_submission_images table')
 
-      // Success - redirect to success page
-      router.push('/success')
-
-      // Images have been uploaded, we can do AI image analysis now
-      runAIExtraction(submission.id)
+      // Success - hand the submission to the success page, which reads the
+      // label and shows the volunteer what came off it. Running the extraction
+      // there rather than here means the result is visible instead of discarded.
+      router.push(`/success?submission=${submission.id}`)
       
     } catch (error) {
       console.error('Upload error:', error)
