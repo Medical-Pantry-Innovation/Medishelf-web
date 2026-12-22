@@ -23,10 +23,24 @@ export default function UploadPage() {
   const [stream, setStream] = useState(null)
   const [facingMode, setFacingMode] = useState('environment')
   const [cameraError, setCameraError] = useState(null)
+  const streamRef = useRef(null)
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const fileInputRef = useRef(null)
   const router = useRouter()
+
+  const stopCamera = () => {
+    const activeStream = streamRef.current
+    if (activeStream) {
+      activeStream.getTracks().forEach(track => track.stop())
+      streamRef.current = null
+    }
+
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+    setStream(null)
+  }
 
   const minImages = 4
   const maxImages = 10
@@ -96,6 +110,7 @@ export default function UploadPage() {
           return
         }
 
+        streamRef.current = mediaStream
         if (videoRef.current) {
           videoRef.current.srcObject = mediaStream
         }
@@ -119,6 +134,9 @@ export default function UploadPage() {
       cancelled = true
       if (mediaStream) {
         mediaStream.getTracks().forEach(track => track.stop())
+      }
+      if (streamRef.current === mediaStream) {
+        streamRef.current = null
       }
     }
   }, [facingMode])
@@ -203,6 +221,7 @@ export default function UploadPage() {
     }
   }
   const switchCamera = () => {
+    stopCamera()
     setFacingMode(prev => prev === 'user' ? 'environment' : 'user')
   }
 
