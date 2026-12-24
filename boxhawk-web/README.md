@@ -65,7 +65,9 @@ boxhawk-web/
 │   ├── login/                    # Authentication page
 │   ├── landing/                  # Landing page
 │   ├── photo/
-│   │   └── upload/               # Photo upload page (photouser)
+│   │   ├── upload/               # Guided photo capture and gallery selection
+│   │   ├── history/              # Personal upload history
+│   │   └── activity/             # Contribution calendar and admin reports
 │   ├── items/                    # Expert review pages
 │   │   ├── page.jsx              # Review Queue
 │   │   ├── [id]/                 # Item detail page
@@ -296,7 +298,7 @@ The system uses a role-based access control (RBAC) system with four roles:
 #### Photouser
 - **Default role** for new sign-ups
 - Can upload photos and create submissions
-- Access: `/photo/upload`, `/success`
+- Access: `/photo/upload`, `/success`, `/photo/history`, `/photo/activity`
 
 #### Expert
 - Can review photo submissions
@@ -307,7 +309,7 @@ The system uses a role-based access control (RBAC) system with four roles:
 - All Expert permissions
 - Can manage users (create, update roles, delete)
 - Can send invitations
-- Access: `/admin/*`
+- Access: `/admin/*`, contribution reports at `/photo/activity`
 
 #### Superadmin
 - All Admin permissions
@@ -349,28 +351,9 @@ After login, users are redirected based on role:
 
 **Page**: `/photo/upload`
 
-**Features**:
-- Upload 4-10 photos per submission
-- Real-time image preview
-- Image deletion before submission
-- Form validation
-- AI-assisted label extraction after image upload
-- Tips for better photos
-
-**Workflow**:
-1. User selects 4-10 photos (validation enforced)
-2. Photos are uploaded to Supabase Storage (`mp-images/submissions/{submission_id}/`)
-3. Submission record created in `photo_submissions` table with `status = 'uploaded'`
-4. Image records created in `photo_submission_images` table with `status = 'active'`
-5. Audit logs created in `photo_submission_image_logs` table
-6. Redirect to success page (`/success`)
-
-**Image Upload Process**:
-- Files are validated (image types only)
-- UUID generated for each file name
-- Upload progress tracked
-- Images can be deleted before submission
-- Mobile-friendly drag-and-drop support
+1. Capture or choose 4–10 photos of one product. Gallery files can be JPEG, PNG or WebP, up to 10 MB each.
+2. Follow the guide for four views: front, back, identifier, and a close-up of the dates and lot number. Replace unclear shots before submitting.
+3. After upload, select **View upload status** to follow the submission through review.
 
 **AI Image Analysis**:
 - Uses `POST /api/photo-submissions/ai-image-analysis`
@@ -439,7 +422,7 @@ After login, users are redirected based on role:
 
 **After Upload**: `/success`
 - Shows upload success
-- Options: Back to Home, Continue Scanning
+- Options: Back to Home, Continue Scanning, View upload status
 
 ### 6. Dashboard (Expert)
 
@@ -464,6 +447,16 @@ After login, users are redirected based on role:
 - Update user roles
 - Send invitations
 - Delete users (admin+ only)
+
+### 8. Upload History and Contribution Activity
+
+| View | Who can use it | What it shows |
+| --- | --- | --- |
+| **Your uploads** (`/photo/history`) | Photo users, admins and superadmins | The signed-in user's latest 50 submissions, with a thumbnail, photo count and review status. |
+| **Your activity** (`/photo/activity`) | Photo users | A yearly heatmap of personal contributions. Select a day to see submissions, verified submissions and active photos. |
+| **Contribution Activity** (`/photo/activity`) | Admins and superadmins | A shared calendar and a report by contributor ID. Choose a month or year to view totals, active days and last submission dates, or download the results as CSV. |
+
+The calendar and report use the original submission date in the viewer's local time. Four photos of one product count as one submission and four photos. Once the status changes to `complete`, that same day gains one verified submission. Removing a photo changes only the photo count.
 
 ---
 
@@ -748,6 +741,8 @@ Storage bucket for uploaded photos.
 **Structure**:
 ```
 mp-images/
+  photo/uploads/{year}/{month}/
+    {filename}
   submissions/
     {submission_id}/
       {filename}
@@ -969,12 +964,12 @@ if (isExpert) {
 ### Submission Status Lifecycle
 
 ```
-uploaded → in_review → complete
-                    ↘ rejected
+in_review → complete
+          ↘ rejected
 ```
 
-1. **uploaded**: Initial state when photouser submits photos
-2. **in_review**: Expert opens item for review (can be set automatically or manually)
+1. **uploaded**: Shown as Processing in upload history
+2. **in_review**: New submissions from the capture page enter the review queue here
 3. **complete**: Expert marks item as complete after filling all details
 4. **rejected**: Expert rejects item (via reject button or API)
 
@@ -982,7 +977,7 @@ uploaded → in_review → complete
 
 1. **Photouser Upload**:
    - User uploads 4-10 photos
-   - Creates submission with `status = 'uploaded'`
+   - Creates submission with `status = 'in_review'`
    - Images stored in `mp-images` bucket
    - Image records created in `photo_submission_images`
 
@@ -1022,13 +1017,11 @@ uploaded → in_review → complete
    - On submit, files uploaded to Supabase Storage
 
 2. **Storage Upload**:
-   - Path: `submissions/{submission_id}/{uuid}.{ext}`
+   - Path: `photo/uploads/{year}/{month}/{uuid}.{ext}` in the `mp-images` bucket
    - Files uploaded directly from client to storage
 
-3. **Database Registration** (`/api/photo-submissions/[submissionId]/images/upload`):
-   - Creates records in `photo_submission_images`
-   - Creates audit logs in `photo_submission_image_logs`
-   - Returns image records with IDs
+3. **Database Registration**:
+   - The capture page creates one submission and links each image to it through `photo_submission_images.submission_id`.
 
 ### Image Deletion
 
@@ -1059,10 +1052,10 @@ uploaded → in_review → complete
 
 The application is designed to be mobile-responsive:
 
-- **Photo Upload**: Drag-and-drop works on mobile devices
+- **Photo Upload**: Switch cameras or choose photos from the gallery
 - **Image Selection**: Touch-friendly image cards
 - **Forms**: Responsive form layouts
-- **Navigation**: Mobile-optimized navigation bar
+- **Navigation**: Photo users can switch between Home, Capture, Activity and History
 - **Image Viewing**: Full-screen modal for image viewing
 
 **Mobile Detection**: Uses user agent detection in upload page for mobile-specific optimizations.
@@ -1321,6 +1314,13 @@ Before deploying or handing over, test:
 - [ ] Can delete images before submission
 - [ ] Submission creates database records
 - [ ] Success page displays correctly
+
+### Contribution Activity
+- [ ] Check that two photo users see only their own history and activity.
+- [ ] Complete a review, reopen Activity and check the verified count on the original upload date.
+- [ ] As an admin, compare a monthly CSV with the report on desktop and mobile.
+
+Run `node --test lib/contributionActivity.test.mjs` from `boxhawk-web` to check the activity calculations and query filters.
 
 ### Expert Review Flow
 - [ ] Can view pending items

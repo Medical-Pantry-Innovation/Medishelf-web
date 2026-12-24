@@ -412,6 +412,50 @@ export default function AdminDashboard() {
           </div>
         </Link>
 
+        {/* Contribution Activity Card */}
+        <Link
+          href="/photo/activity"
+          style={{
+            backgroundColor: 'white',
+            padding: '32px',
+            borderRadius: '16px',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.1)',
+            border: '1px solid #e1e8ed',
+            textDecoration: 'none',
+            color: 'inherit',
+            transition: 'all 0.3s ease',
+            display: 'block'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-4px)'
+            e.currentTarget.style.boxShadow = '0 8px 30px rgba(0,0,0,0.15)'
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)'
+            e.currentTarget.style.boxShadow = '0 4px 20px rgba(0,0,0,0.1)'
+          }}
+        >
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '64px', marginBottom: '20px' }}>▦</div>
+            <h3 style={{
+              fontSize: '24px',
+              fontWeight: 'bold',
+              marginBottom: '12px',
+              color: '#2c3e50'
+            }}>
+              Contribution Activity
+            </h3>
+            <p style={{
+              fontSize: '16px',
+              color: '#7f8c8d',
+              lineHeight: '1.5',
+              margin: 0
+            }}>
+              View submissions, completed reviews and photo contributions
+            </p>
+          </div>
+        </Link>
+
         {/* Manage Users Card */}
         <Link
           href="/admin/users"

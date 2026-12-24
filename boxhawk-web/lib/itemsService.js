@@ -4,6 +4,28 @@ import { supabase } from '@/lib/supabaseClient'
 
 const defaultLimit = 12
 
+export async function fetchUploadHistory(userId) {
+  const { data, error } = await supabase
+    .from('photo_submissions')
+    .select('id, name, status, created_at, images:photo_submission_images(storage_path)')
+    .eq('created_by', userId)
+    .eq('images.status', 'active')
+    .order('created_at', { ascending: false })
+    .order('created_at', { referencedTable: 'images', ascending: true })
+    .limit(50)
+
+  if (error) return { error, items: [] }
+
+  const items = data.map(({ images, ...item }) => ({
+    ...item,
+    photoCount: images.length,
+    thumbnail: images.length
+      ? supabase.storage.from('mp-images').getPublicUrl(images[0].storage_path).data.publicUrl
+      : null
+  }))
+  return { items, error: null }
+}
+
 const fetchItemImages = async (item) => {
   const { data: images } = await supabase
     .from('photo_submission_images')
