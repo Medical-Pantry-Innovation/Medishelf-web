@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import RoleGuard from '@/components/RoleGuard'
 import { supabase } from '@/lib/supabaseClient'
-import { fetchItemsWithImages } from '@/lib/itemsService'
+import { fetchUploadHistory } from '@/lib/itemsService'
 
 const statusDetails = {
   complete: {
@@ -59,10 +59,7 @@ export default function PhotoHistoryPage() {
       return
     }
 
-    const result = await fetchItemsWithImages({
-      createdBy: session.user.id,
-      limit: 50
-    })
+    const result = await fetchUploadHistory(session.user.id)
 
     if (result.error) {
       console.error('Unable to load submission history:', result.error)
@@ -209,9 +206,9 @@ export default function PhotoHistoryPage() {
                     alignItems: 'center',
                     justifyContent: 'center'
                   }}>
-                    {item.images?.[0] ? (
+                    {item.thumbnail ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={item.images[0]} alt="Submitted product" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={item.thumbnail} alt="Submitted product" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     ) : (
                       <span aria-hidden style={{ fontSize: '30px' }}>📷</span>
                     )}
@@ -248,7 +245,7 @@ export default function PhotoHistoryPage() {
                       {status.description}
                     </p>
                     <p style={{ margin: 0, color: '#9ca3af', fontSize: '12px' }}>
-                      {item.images?.length || 0} photos · Submitted {new Date(item.created_at).toLocaleDateString()}
+                      {item.photoCount} photos · Submitted {new Date(item.created_at).toLocaleDateString()}
                     </p>
                   </div>
                 </article>
